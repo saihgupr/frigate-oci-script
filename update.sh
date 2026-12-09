@@ -442,6 +442,16 @@ if pct status "$CT_ID" | grep -q "running"; then
         log_info "[DRY RUN] Would stop container $CT_ID"
     else
         pct stop "$CT_ID"
+        # pct stop can return before the container is fully stopped (#24).
+        # Syncing against a live rootfs corrupts the update, so wait for
+        # the stopped state and refuse to continue while it still runs.
+        for _ in $(seq 1 60); do
+            pct status "$CT_ID" | grep -q "running" || break
+            sleep 1
+        done
+        if pct status "$CT_ID" | grep -q "running"; then
+            error_exit "Container $CT_ID is still running after 60 seconds. Refusing to sync against a live rootfs."
+        fi
     fi
 fi
 
@@ -498,6 +508,13 @@ while IFS= read -r line; do
     rel="${guest_path#/}"
     excludes+=( --exclude="/${rel}" --exclude="/${rel%/}/" )
 done < <(grep -E '^lxc\.mount\.entry:' "$LXC_CONF" || true)
+
+# Preserve NVIDIA driver userspace installed in the rootfs (#24). The
+# installer only maps the /dev/nvidia* device nodes, so rsync --delete
+# would otherwise remove nvidia-smi and the driver libraries because
+# they are not in the new template rootfs.
+excludes+=( --exclude="nvidia-smi" --exclude="nvidia-debugdump" \
+    --exclude="libcuda.so*" --exclude="libnvidia-*.so*" )
 
 # Sync files
 log_step "Syncing files from new template to active container..."
