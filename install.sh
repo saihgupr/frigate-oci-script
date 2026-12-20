@@ -111,6 +111,23 @@ run_cmd() {
     fi
 }
 
+# Normalize a user-supplied Frigate image reference or bare version tag.
+# Bare tags (e.g. "0.18.4", "stable") expand to ghcr.io/blakeblackshear/frigate:<tag>.
+normalize_frigate_image() {
+    local input="${1:-}"
+    input="${input#"${input%%[![:space:]]*}"}"
+    input="${input%"${input##*[![:space:]]}"}"
+    if [ -z "$input" ]; then
+        echo "ghcr.io/blakeblackshear/frigate:0.17.2"
+    elif [[ "$input" == */* ]]; then
+        echo "$input"
+    elif [[ "$input" == frigate:* ]]; then
+        echo "ghcr.io/blakeblackshear/$input"
+    else
+        echo "ghcr.io/blakeblackshear/frigate:${input#:}"
+    fi
+}
+
 # Return the host's upstream DNS servers, skipping loopback stubs that would
 # not be reachable from inside the container.
 detect_host_dns() {
@@ -277,8 +294,9 @@ else
     TEMPLATE_STORAGE=${TEMPLATE_STORAGE:-$DEFAULT_TEMPLATE_STORAGE}
 
     # Frigate Image
-    read -p "Enter Frigate Image Tag (default: ghcr.io/blakeblackshear/frigate:0.17.2): " FRIGATE_IMAGE
-    FRIGATE_IMAGE=${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.17.2}
+    read -p "Enter Frigate Image or Version Tag (e.g. 0.18.4, default: ghcr.io/blakeblackshear/frigate:0.17.2): " FRIGATE_IMAGE
+    FRIGATE_IMAGE="$(normalize_frigate_image "$FRIGATE_IMAGE")"
+    log_info "Using OCI image: $FRIGATE_IMAGE"
 
     # Host bind mounts
     read -p "Enter Host Config Path (default: /opt/frigate/config): " HOST_CONFIG_PATH

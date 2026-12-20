@@ -272,7 +272,13 @@ if ! pct status "$CT_ID" &>/dev/null; then
 fi
 
 # Pull the new template FIRST before making any destructive changes
-FRIGATE_IMAGE="ghcr.io/blakeblackshear/frigate:$VERSION"
+if [[ "$VERSION" == */* ]]; then
+    FRIGATE_IMAGE="$VERSION"
+elif [[ "$VERSION" == frigate:* ]]; then
+    FRIGATE_IMAGE="ghcr.io/blakeblackshear/$VERSION"
+else
+    FRIGATE_IMAGE="ghcr.io/blakeblackshear/frigate:${VERSION#:}"
+fi
 SAFE_IMG_NAME=$(echo "$FRIGATE_IMAGE" | tr '/:' '-')
 # Do NOT append .tar to filename as Proxmox does it automatically
 OCI_TEMPLATE_NAME="${SAFE_IMG_NAME}"
