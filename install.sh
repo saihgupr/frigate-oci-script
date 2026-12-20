@@ -161,22 +161,34 @@ fi
 # 2. Resource/Hardware Auto-Detection
 log_step "Detecting hardware capabilities..."
 
-# GPU Detection
+# GPU Detection (detect DRI and NVIDIA independently so dual-GPU hosts see both)
 GPU_TYPE="none"
+DRI_GPU_TYPE=""
+HAS_NVIDIA=false
 if [ -c "/dev/dri/renderD128" ]; then
     if lspci 2>/dev/null | grep -iq "intel"; then
-        GPU_TYPE="intel"
+        DRI_GPU_TYPE="intel"
         log_success "Detected Intel iGPU (/dev/dri/renderD128)"
     elif lspci 2>/dev/null | grep -iq "amd"; then
-        GPU_TYPE="amd"
+        DRI_GPU_TYPE="amd"
         log_success "Detected AMD GPU (/dev/dri/renderD128)"
     else
-        GPU_TYPE="vaapi"
+        DRI_GPU_TYPE="vaapi"
         log_success "Detected Generic GPU (/dev/dri/renderD128)"
     fi
-elif lspci 2>/dev/null | grep -iq "nvidia" || [ -c "/dev/nvidiactl" ]; then
-    GPU_TYPE="nvidia"
+fi
+if lspci 2>/dev/null | grep -iq "nvidia" || [ -c "/dev/nvidiactl" ]; then
+    HAS_NVIDIA=true
     log_success "Detected Nvidia GPU"
+fi
+
+if [ -n "$DRI_GPU_TYPE" ] && [ "$HAS_NVIDIA" = true ]; then
+    GPU_TYPE="$DRI_GPU_TYPE"
+    log_info "Multiple GPUs detected ($DRI_GPU_TYPE and nvidia)."
+elif [ -n "$DRI_GPU_TYPE" ]; then
+    GPU_TYPE="$DRI_GPU_TYPE"
+elif [ "$HAS_NVIDIA" = true ]; then
+    GPU_TYPE="nvidia"
 else
     log_info "No GPU detected for hardware acceleration."
 fi
@@ -288,8 +300,30 @@ else
     HOST_MEDIA_PATH=${HOST_MEDIA_PATH:-/opt/frigate/media}
 
     # Confirm hardware profiles
-    read -p "Configure GPU Passthrough ($GPU_TYPE)? (Y/n): " configure_gpu
-    configure_gpu=${configure_gpu:-Y}
+    if [ -n "$DRI_GPU_TYPE" ] && [ "$HAS_NVIDIA" = true ]; then
+        echo "Multiple GPUs detected:"
+        echo "  1) $DRI_GPU_TYPE (/dev/dri/renderD128)"
+        echo "  2) nvidia (/dev/nvidia*)"
+        echo "  3) none"
+        read -p "Select GPU for passthrough [1-3] (default: 1): " gpu_choice
+        case "${gpu_choice:-1}" in
+            2)
+                GPU_TYPE="nvidia"
+                configure_gpu="Y"
+                ;;
+            3)
+                GPU_TYPE="none"
+                configure_gpu="N"
+                ;;
+            *)
+                GPU_TYPE="$DRI_GPU_TYPE"
+                configure_gpu="Y"
+                ;;
+        esac
+    else
+        read -p "Configure GPU Passthrough ($GPU_TYPE)? (Y/n): " configure_gpu
+        configure_gpu=${configure_gpu:-Y}
+    fi
 
     if [ "$CORAL_TYPE" = "none" ]; then
         read -p "Configure Google Coral Passthrough ($CORAL_TYPE)? (y/N): " configure_coral
